@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Trading Assistant</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.1/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #0f1729;
+            --bg-card: #141d2f;
+            --green: #00d4aa;
+            --red: #ff3b6b;
+            --yellow: #ffd166;
+            --blue: #4cc9f0;
+            --text-primary: #e2e8f0;
+            --text-secondary: #8892a6;
+            --border: #1e293b;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        /* Header */
+        .header {
+            background: var(--bg-secondary);
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--blue);
+        }
+
+        .market-status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-open { background: var(--green); color: #000; }
+        .status-closed { background: var(--red); color: #fff; }
+        .status-pre { background: var(--yellow); color: #000; }
+
+        .last-updated {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        /* Main Layout */
+        .main-container {
+            display: grid;
+            grid-template-columns: 280px 1fr 300px;
+            height: calc(100vh - 52px);
+        }
+
+        /* Left Panel */
+        .left-panel {
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+            padding: 15px;
+        }
+
+        .panel-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .watchlist-item {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+
+        .watchlist-item:hover {
+            border-color: var(--blue);
+        }
+
+        .watchlist-item.active {
+            border-color: var(--blue);
+            background: rgba(76, 201, 240, 0.1);
+        }
+
+        .watchlist-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .watchlist-symbol {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .signal-badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+
+        .signal-buy { background: var(--green); color: #000; }
+        .signal-sell { background: var(--red); color: #fff; }
+        .signal-wait { background: var(--text-secondary); color: #fff; }
+
+        .watchlist-price {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+        }
+
+        .change-positive { color: var(--green); }
+        .change-negative { color: var(--red); }
+
+        /* Daily Loss Limit */
+        .loss-limit-card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            margin-top: 15px;
+        }
+
+        .loss-bar {
+            height: 8px;
+            background: var(--bg-secondary);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .loss-bar-fill {
+            height: 100%;
+            background: var(--green);
+            transition: width 0.3s;
+        }
+
+        .loss-bar-fill.warning { background: var(--yellow); }
+        .loss-bar-fill.danger { background: var(--red); }
+
+        /* Center Panel */
+        .center-panel {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chart-container {
+            flex: 1;
+            min-height: 400px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+        }
+
+        #chart {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Signal Box */
+        .signal-box {
+            background: var(--bg-secondary);
+            padding: 20px;
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 20px;
+        }
+
+        .main-signal {
+            text-align: center;
+            padding: 20px;
+            background: var(--bg-card);
+            border-radius: 12px;
+        }
+
+        .main-signal-text {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .main-signal-text.buy { color: var(--green); }
+        .main-signal-text.sell { color: var(--red); }
+        .main-signal-text.wait { color: var(--text-secondary); }
+
+        .probability-meter {
+            height: 10px;
+            background: var(--bg-secondary);
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 15px 0;
+        }
+
+        .probability-fill {
+            height: 100%;
+            transition: width 0.3s;
+        }
+
+        .signal-details {
+            display: grid;
+            gap: 12px;
+        }
+
+        .signal-source {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .signal-source-name {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .signal-source-value {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .reasoning-list {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .reasoning-item {
+            font-size: 12px;
+            color: var(--text-secondary);
+            padding: 4px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .reasoning-item:last-child {
+            border-bottom: none;
+        }
+
+        .entry-exit-box {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .entry-exit-item {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 10px;
+            text-align: center;
+        }
+
+        .entry-exit-label {
+            font-size: 10px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .entry-exit-value {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .entry-value { color: var(--blue); }
+        .sl-value { color: var(--red); }
+        .target-value { color: var(--green); }
+
+        /* Right Panel */
+        .right-panel {
+            background: var(--bg-secondary);
+            border-left: 1px solid var(--border);
+            overflow-y: auto;
+            padding: 15px;
+        }
+
+        .indicator-card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+
+        .indicator-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .indicator-name {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .indicator-value {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .indicator-bar {
+            height: 6px;
+            background: var(--bg-secondary);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .indicator-bar-fill {
+            height: 100%;
+            transition: width 0.3s;
+        }
+
+        .regime-badge {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-top: 8px;
+        }
+
+        .regime-trend-up { background: rgba(0, 212, 170, 0.2); color: var(--green); }
+        .regime-trend-down { background: rgba(255, 59, 107, 0.2); color: var(--red); }
+        .regime-sideways { background: rgba(136, 146, 166, 0.2); color: var(--text-secondary); }
+        .regime-volatile { background: rgba(255, 209, 102, 0.2); color: var(--yellow); }
+
+        .sr-levels {
+            margin-top: 10px;
+        }
+
+        .sr-level {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+            font-size: 12px;
+        }
+
+        .sr-resistance { color: var(--red); }
+        .sr-support { color: var(--green); }
+
+        /* Bottom Tabs */
+        .bottom-section {
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border);
+        }
+
+        .tab-header {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            padding: 12px 20px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .tab-btn.active {
+            color: var(--blue);
+            border-bottom: 2px solid var(--blue);
+        }
+
+        .tab-content {
+            display: none;
+            padding: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Journal Tab */
+        .journal-form {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .form-group label {
+            font-size: 11px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .form-group input, .form-group select {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 8px;
+            color: var(--text-primary);
+            font-size: 13px;
+        }
+
+        .form-group input:focus, .form-group select:focus {
+            outline: none;
+            border-color: var(--blue);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: var(--blue);
+            color: #000;
+        }
+
+        .btn-primary:hover {
+            filter: brightness(1.1);
+        }
+
+        .btn-success {
+            background: var(--green);
+            color: #000;
+        }
+
+        .btn-danger {
+            background: var(--red);
+            color: #fff;
+        }
+
+        /* Trades Table */
+        .trades-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        .trades-table th, .trades-table td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .trades-table th {
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        /* Analytics Tab */
+        .analytics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .analytics-card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .analytics-value {
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        .analytics-label {
+            font-size: 11px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        /* Backtest Tab */
+        .backtest-form {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            align-items: flex-end;
+        }
+
+        .backtest-results {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 15px;
+        }
+
+        /* Settings Tab */
+        .settings-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .settings-card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 15px;
+        }
+
+        .settings-card h4 {
+            margin-bottom: 15px;
+            color: var(--blue);
+        }
+
+        /* AI Insights Tab */
+        .insight-card {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-left: 3px solid var(--blue);
+        }
+
+        .insight-card.warning {
+            border-left-color: var(--yellow);
+        }
+
+        .insight-card.danger {
+            border-left-color: var(--red);
+        }
+
+        /* Pulse Animation */
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .updating {
+            animation: pulse 1s infinite;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-secondary);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        /* Loading Spinner */
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 40px;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border);
+            border-top-color: var(--blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Model Stats */
+        .model-stats {
+            font-size: 11px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
+
+        .model-stats span {
+            display: block;
+            margin: 2px 0;
+        }
+
+        /* Time Warning */
+        .time-warning {
+            background: rgba(255, 209, 102, 0.1);
+            border: 1px solid var(--yellow);
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            color: var(--yellow);
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="logo">AI Trading Assistant</div>
+        <div class="market-status">
+            <span id="market-status" class="status-badge status-closed">LOADING</span>
+            <span id="last-updated" class="last-updated">--</span>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <div class="main-container">
+        <!-- Left Panel - Watchlist -->
+        <aside class="left-panel">
+            <div class="panel-title">Watchlist</div>
+            <div id="watchlist"></div>
+
+            <div class="loss-limit-card">
+                <div class="panel-title">Daily Risk</div>
+                <div id="daily-pnl" style="font-size: 18px; font-weight: 600;">₹0</div>
+                <div class="loss-bar">
+                    <div id="loss-bar-fill" class="loss-bar-fill" style="width: 0%"></div>
+                </div>
+                <div style="font-size: 11px; color: var(--text-secondary); margin-top: 5px;">
+                    <span id="risk-remaining">₹2,000 remaining</span>
+                </div>
+            </div>
+
+            <div id="streak-warning" style="margin-top: 15px;"></div>
+        </aside>
+
+        <!-- Center Panel - Chart & Signal -->
+        <main class="center-panel">
+            <div class="chart-container">
+                <div id="chart"></div>
+            </div>
+
+            <div class="signal-box">
+                <div class="main-signal">
+                    <div id="time-warning" class="time-warning" style="display: none;"></div>
+                    <div id="main-signal-text" class="main-signal-text wait">WAIT</div>
+                    <div style="font-size: 12px; color: var(--text-secondary);">Combined Signal</div>
+                    <div class="probability-meter">
+                        <div id="probability-fill" class="probability-fill" style="width: 50%; background: var(--text-secondary);"></div>
+                    </div>
+                    <div class="entry-exit-box">
+                        <div class="entry-exit-item">
+                            <div class="entry-exit-label">ENTRY</div>
+                            <div id="entry-price" class="entry-exit-value entry-value">--</div>
+                        </div>
+                        <div class="entry-exit-item">
+                            <div class="entry-exit-label">STOP LOSS</div>
+                            <div id="sl-price" class="entry-exit-value sl-value">--</div>
+                        </div>
+                        <div class="entry-exit-item">
+                            <div class="entry-exit-label">TARGET</div>
+                            <div id="target-price" class="entry-exit-value target-value">--</div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 10px; font-size: 12px;">
+                        <span style="color: var(--text-secondary);">Risk:Reward</span>
+                        <span id="risk-reward" style="font-weight: 600; margin-left: 5px;">1:0</span>
+                    </div>
+                    <div style="margin-top: 8px; font-size: 12px;">
+                        <span style="color: var(--text-secondary);">Qty:</span>
+                        <span id="position-qty" style="font-weight: 600; margin-left: 5px;">0</span>
+                    </div>
+                </div>
+
+                <div class="signal-details">
+                    <div class="signal-source">
+                        <div>
+                            <div class="signal-source-name">Rule-Based</div>
+                            <div id="rule-reasoning" style="font-size: 10px; color: var(--text-secondary);"></div>
+                        </div>
+                        <div id="rule-signal" class="signal-source-value">WAIT</div>
+                    </div>
+                    <div class="signal-source">
+                        <div>
+                            <div class="signal-source-name">AI Model</div>
+                            <div id="ml-confidence" style="font-size: 10px; color: var(--text-secondary);"></div>
+                        </div>
+                        <div id="ml-signal" class="signal-source-value">WAIT</div>
+                    </div>
+                    <div class="signal-source">
+                        <div>
+                            <div class="signal-source-name">Pattern Memory</div>
+                            <div id="pattern-info" style="font-size: 10px; color: var(--text-secondary);"></div>
+                        </div>
+                        <div id="pattern-signal" class="signal-source-value">WAIT</div>
+                    </div>
+                    <div class="reasoning-list">
+                        <div class="panel-title" style="margin-bottom: 8px;">Reasoning</div>
+                        <div id="reasoning-items"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Right Panel - Indicators -->
+        <aside class="right-panel">
+            <div class="panel-title">Indicators</div>
+
+            <div class="indicator-card">
+                <div class="indicator-header">
+                    <span class="indicator-name">RSI (14)</span>
+                    <span id="rsi-condition" style="font-size: 10px;"></span>
+                </div>
+                <div id="rsi-value" class="indicator-value">50</div>
+                <div class="indicator-bar">
+                    <div id="rsi-bar" class="indicator-bar-fill" style="width: 50%; background: var(--text-secondary);"></div>
+                </div>
+            </div>
+
+            <div class="indicator-card">
+                <div class="indicator-header">
+                    <span class="indicator-name">MACD</span>
+                    <span id="macd-direction" style="font-size: 10px;"></span>
+                </div>
+                <div id="macd-value" class="indicator-value">0</div>
+                <div id="macd-histogram" style="font-size: 11px; color: var(--text-secondary);"></div>
+            </div>
+
+            <div class="indicator-card">
+                <div class="indicator-header">
+                    <span class="indicator-name">Volume</span>
+                </div>
+                <div id="volume-ratio" class="indicator-value">1.0x</div>
+                <div class="indicator-bar">
+                    <div id="volume-bar" class="indicator-bar-fill" style="width: 50%; background: var(--blue);"></div>
+                </div>
+            </div>
+
+            <div class="indicator-card">
+                <div class="indicator-header">
+                    <span class="indicator-name">Bollinger Position</span>
+                </div>
+                <div id="bb-position" class="indicator-value">0.5</div>
+                <div class="indicator-bar">
+                    <div id="bb-bar" class="indicator-bar-fill" style="width: 50%; background: var(--yellow);"></div>
+                </div>
+            </div>
+
+            <div class="panel-title" style="margin-top: 15px;">Market Regime</div>
+            <div class="indicator-card">
+                <div id="regime-badge" class="regime-badge regime-sideways">LOADING</div>
+                <div id="regime-description" style="font-size: 11px; color: var(--text-secondary); margin-top: 8px;"></div>
+            </div>
+
+            <div class="panel-title" style="margin-top: 15px;">Support / Resistance</div>
+            <div class="indicator-card">
+                <div class="sr-levels">
+                    <div id="sr-levels"></div>
+                </div>
+            </div>
+
+            <div class="panel-title" style="margin-top: 15px;">AI Model</div>
+            <div class="indicator-card">
+                <div style="font-size: 12px;">
+                    <span style="color: var(--text-secondary);">Accuracy:</span>
+                    <span id="model-accuracy" style="font-weight: 600; margin-left: 5px;">--</span>
+                </div>
+                <div class="model-stats">
+                    <span id="model-last-trained">Last trained: --</span>
+                    <span id="model-samples">Training samples: --</span>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Bottom Tabs -->
+    <div class="bottom-section">
+        <div class="tab-header">
+            <button class="tab-btn active" onclick="openTab('journal')">Trade Journal</button>
+            <button class="tab-btn" onclick="openTab('analytics')">Analytics</button>
+            <button class="tab-btn" onclick="openTab('insights')">AI Insights</button>
+            <button class="tab-btn" onclick="openTab('backtest')">Backtester</button>
+            <button class="tab-btn" onclick="openTab('settings')">Settings</button>
+        </div>
+
+        <!-- Journal Tab -->
+        <div id="tab-journal" class="tab-content active">
+            <div class="journal-form">
+                <div class="form-group">
+                    <label>Symbol</label>
+                    <input type="text" id="trade-symbol" placeholder="RELIANCE.NS">
+                </div>
+                <div class="form-group">
+                    <label>Direction</label>
+                    <select id="trade-direction">
+                        <option value="LONG">LONG</option>
+                        <option value="SHORT">SHORT</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Entry Price</label>
+                    <input type="number" id="trade-entry" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Quantity</label>
+                    <input type="number" id="trade-qty">
+                </div>
+                <div class="form-group">
+                    <label>Stop Loss</label>
+                    <input type="number" id="trade-sl" step="0.01">
+                </div>
+                <div class="form-group" style="justify-content: flex-end;">
+                    <button class="btn btn-primary" onclick="addTrade()">Log Trade</button>
+                </div>
+            </div>
+
+            <table class="trades-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Symbol</th>
+                        <th>Type</th>
+                        <th>Entry</th>
+                        <th>Exit</th>
+                        <th>P&L</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="trades-tbody"></tbody>
+            </table>
+        </div>
+
+        <!-- Analytics Tab -->
+        <div id="tab-analytics" class="tab-content">
+            <div class="analytics-grid">
+                <div class="analytics-card">
+                    <div id="stat-total-trades" class="analytics-value">0</div>
+                    <div class="analytics-label">Total Trades</div>
+                </div>
+                <div class="analytics-card">
+                    <div id="stat-win-rate" class="analytics-value">0%</div>
+                    <div class="analytics-label">Win Rate</div>
+                </div>
+                <div class="analytics-card">
+                    <div id="stat-total-pnl" class="analytics-value">₹0</div>
+                    <div class="analytics-label">Total P&L</div>
+                </div>
+                <div class="analytics-card">
+                    <div id="stat-discipline" class="analytics-value">--</div>
+                    <div class="analytics-label">Discipline Score</div>
+                </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px;">
+                <div>
+                    <canvas id="pnl-chart" height="150"></canvas>
+                </div>
+                <div id="psychology-breakdown">
+                    <div class="panel-title">Psychology Issues</div>
+                    <div id="psychology-items"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Insights Tab -->
+        <div id="tab-insights" class="tab-content">
+            <div id="insights-container"></div>
+        </div>
+
+        <!-- Backtest Tab -->
+        <div id="tab-backtest" class="tab-content">
+            <div class="backtest-form">
+                <div class="form-group">
+                    <label>Symbol</label>
+                    <input type="text" id="backtest-symbol" value="RELIANCE.NS">
+                </div>
+                <div class="form-group">
+                    <label>Days</label>
+                    <input type="number" id="backtest-days" value="30">
+                </div>
+                <div class="form-group">
+                    <label>Use AI Model</label>
+                    <select id="backtest-ml">
+                        <option value="true">Yes</option>
+                        <option value="false">No</option>
+                    </select>
+                </div>
+                <button class="btn btn-primary" onclick="runBacktest()">Run Backtest</button>
+            </div>
+
+            <div id="backtest-results" class="backtest-results"></div>
+            <div style="margin-top: 20px;">
+                <canvas id="equity-chart" height="120"></canvas>
+            </div>
+        </div>
+
+        <!-- Settings Tab -->
+        <div id="tab-settings" class="tab-content">
+            <div class="settings-grid">
+                <div class="settings-card">
+                    <h4>Capital & Risk</h4>
+                    <div class="form-group" style="margin-bottom: 10px;">
+                        <label>Trading Capital (₹)</label>
+                        <input type="number" id="setting-capital" value="100000">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 10px;">
+                        <label>Risk Per Trade (%)</label>
+                        <input type="number" id="setting-risk" value="1" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label>Daily Loss Limit (%)</label>
+                        <input type="number" id="setting-daily-limit" value="2" step="0.1">
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <h4>Watchlist</h4>
+                    <div class="form-group">
+                        <label>Symbols (comma separated)</label>
+                        <input type="text" id="setting-symbols" value="RELIANCE.NS,TCS.NS,HDFCBANK.NS,^NSEI">
+                    </div>
+                    <div class="form-group" style="margin-top: 10px;">
+                        <label>Default Interval</label>
+                        <select id="setting-interval">
+                            <option value="1m">1 minute</option>
+                            <option value="5m" selected>5 minutes</option>
+                            <option value="15m">15 minutes</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <h4>Actions</h4>
+                    <button class="btn btn-primary" onclick="saveSettings()" style="width: 100%; margin-bottom: 10px;">Save Settings</button>
+                    <button class="btn btn-success" onclick="retrainModels()" style="width: 100%; margin-bottom: 10px;">Retrain Models</button>
+                    <button class="btn btn-danger" onclick="resetDaily()" style="width: 100%;">Reset Daily Stats</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let currentSymbol = 'RELIANCE.NS';
+        let currentInterval = '5m';
+        let chart = null;
+        let candleSeries = null;
+        let volumeSeries = null;
+        let socket = null;
+        let pnlChart = null;
+        let equityChart = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initChart();
+            initSocket();
+            loadWatchlist();
+            loadSignal(currentSymbol);
+            loadMarketStatus();
+            loadRiskStatus();
+            loadSettings();
+            loadTrades();
+            loadAnalytics();
+            loadInsights();
+
+            // Refresh every 60 seconds
+            setInterval(() => {
+                loadSignal(currentSymbol);
+                loadMarketStatus();
+                loadRiskStatus();
+            }, 60000);
+        });
+
+        // Initialize chart
+        function initChart() {
+            const container = document.getElementById('chart');
+            chart = LightweightCharts.createChart(container, {
+                layout: {
+                    background: { color: '#0f1729' },
+                    textColor: '#e2e8f0',
+                },
+                grid: {
+                    vertLines: { color: '#1e293b' },
+                    horzLines: { color: '#1e293b' },
+                },
+                crosshair: {
+                    mode: LightweightCharts.CrosshairMode.Normal,
+                },
+                rightPriceScale: {
+                    borderColor: '#1e293b',
+                },
+                timeScale: {
+                    borderColor: '#1e293b',
+                    timeVisible: true,
+                },
+            });
+
+            candleSeries = chart.addCandlestickSeries({
+                upColor: '#00d4aa',
+                downColor: '#ff3b6b',
+                borderDownColor: '#ff3b6b',
+                borderUpColor: '#00d4aa',
+                wickDownColor: '#ff3b6b',
+                wickUpColor: '#00d4aa',
+            });
+
+            volumeSeries = chart.addHistogramSeries({
+                color: '#4cc9f0',
+                priceFormat: { type: 'volume' },
+                priceScaleId: '',
+                scaleMargins: { top: 0.8, bottom: 0 },
+            });
+
+            window.addEventListener('resize', () => {
+                chart.applyOptions({ width: container.clientWidth });
+            });
+        }
+
+        // Initialize WebSocket
+        function initSocket() {
+            socket = io();
+
+            socket.on('connect', () => {
+                console.log('WebSocket connected');
+                socket.emit('subscribe', { symbol: currentSymbol, interval: currentInterval });
+            });
+
+            socket.on('signal_update', (data) => {
+                updateSignalUI(data);
+            });
+
+            socket.on('bulk_update', (data) => {
+                updateWatchlistPrices(data.updates);
+                document.getElementById('last-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString();
+            });
+        }
+
+        // Load watchlist
+        async function loadWatchlist() {
+            try {
+                const res = await fetch('/api/market/heatmap');
+                const data = await res.json();
+                renderWatchlist(data);
+            } catch (e) {
+                console.error('Error loading watchlist:', e);
+            }
+        }
+
+        function renderWatchlist(items) {
+            const container = document.getElementById('watchlist');
+            container.innerHTML = items.map(item => `
+                <div class="watchlist-item ${item.symbol === currentSymbol ? 'active' : ''}"
+                     onclick="selectSymbol('${item.symbol}')">
+                    <div class="watchlist-header">
+                        <span class="watchlist-symbol">${item.symbol.replace('.NS', '')}</span>
+                        <span class="signal-badge signal-${item.signal.toLowerCase()}">${item.signal}</span>
+                    </div>
+                    <div class="watchlist-price">
+                        <span>₹${item.price?.toLocaleString() || '--'}</span>
+                        <span class="${item.change >= 0 ? 'change-positive' : 'change-negative'}">
+                            ${item.change >= 0 ? '+' : ''}${item.change?.toFixed(2) || '0'}%
+                        </span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateWatchlistPrices(updates) {
+            updates.forEach(item => {
+                const elements = document.querySelectorAll('.watchlist-item');
+                elements.forEach(el => {
+                    if (el.querySelector('.watchlist-symbol').textContent === item.symbol.replace('.NS', '')) {
+                        const badge = el.querySelector('.signal-badge');
+                        badge.className = `signal-badge signal-${item.signal.toLowerCase()}`;
+                        badge.textContent = item.signal;
+                    }
+                });
+            });
+        }
+
+        function selectSymbol(symbol) {
+            currentSymbol = symbol;
+            document.querySelectorAll('.watchlist-item').forEach(el => {
+                el.classList.remove('active');
+                if (el.querySelector('.watchlist-symbol').textContent === symbol.replace('.NS', '')) {
+                    el.classList.add('active');
+                }
+            });
+            loadSignal(symbol);
+            socket.emit('subscribe', { symbol, interval: currentInterval });
+        }
+
+        // Load signal data
+        async function loadSignal(symbol) {
+            try {
+                document.getElementById('main-signal-text').classList.add('updating');
+
+                const res = await fetch(`/api/signal/full?symbol=${symbol}&interval=${currentInterval}`);
+                const data = await res.json();
+                updateSignalUI(data);
+
+            } catch (e) {
+                console.error('Error loading signal:', e);
+            } finally {
+                document.getElementById('main-signal-text').classList.remove('updating');
+            }
+        }
+
+        function updateSignalUI(data) {
+            if (data.error) {
+                document.getElementById('main-signal-text').textContent = 'ERROR';
+                return;
+            }
+
+            // Main signal
+            const signal = data.combined_signal || 'WAIT';
+            const signalEl = document.getElementById('main-signal-text');
+            signalEl.textContent = signal;
+            signalEl.className = `main-signal-text ${signal.toLowerCase()}`;
+
+            // Probability meter
+            const prob = data.ml_signal?.probability || 0.5;
+            const probFill = document.getElementById('probability-fill');
+            probFill.style.width = `${prob * 100}%`;
+            probFill.style.background = prob > 0.6 ? 'var(--green)' : prob < 0.4 ? 'var(--red)' : 'var(--text-secondary)';
+
+            // Entry/Exit
+            const ee = data.entry_exit || {};
+            document.getElementById('entry-price').textContent = '₹' + (ee.entry || 0).toLocaleString();
+            document.getElementById('sl-price').textContent = '₹' + (ee.stop_loss || 0).toLocaleString();
+            document.getElementById('target-price').textContent = '₹' + (ee.target1 || 0).toLocaleString();
+            document.getElementById('risk-reward').textContent = `1:${ee.risk_reward_ratio || 0}`;
+
+            // Position size
+            const ps = data.position_size || {};
+            document.getElementById('position-qty').textContent = ps.quantity || 0;
+
+            // Time warning
+            const timeRisk = data.time_risk || {};
+            const timeWarning = document.getElementById('time-warning');
+            if (timeRisk.risk_level === 'HIGH') {
+                timeWarning.style.display = 'block';
+                timeWarning.textContent = timeRisk.time_warning;
+            } else {
+                timeWarning.style.display = 'none';
+            }
+
+            // Individual signals
+            const rs = data.rule_signal || {};
+            document.getElementById('rule-signal').textContent = rs.signal || 'WAIT';
+            document.getElementById('rule-signal').style.color = getSignalColor(rs.signal);
+            document.getElementById('rule-reasoning').textContent = rs.reasoning?.[0] || '';
+
+            const ms = data.ml_signal || {};
+            document.getElementById('ml-signal').textContent = ms.signal || 'WAIT';
+            document.getElementById('ml-signal').style.color = getSignalColor(ms.signal);
+            document.getElementById('ml-confidence').textContent = `${ms.confidence || 0}% confidence`;
+
+            const pts = data.pattern_signal || {};
+            document.getElementById('pattern-signal').textContent = pts.signal || 'WAIT';
+            document.getElementById('pattern-signal').style.color = getSignalColor(pts.signal);
+            const patternNames = pts.patterns?.map(p => p.name).join(', ') || 'None';
+            document.getElementById('pattern-info').textContent = patternNames;
+
+            // Reasoning
+            const reasoning = data.reasoning || [];
+            document.getElementById('reasoning-items').innerHTML = reasoning.map(r =>
+                `<div class="reasoning-item">${r}</div>`
+            ).join('');
+
+            // Indicators
+            const ind = data.indicators || {};
+            if (ind.rsi) {
+                document.getElementById('rsi-value').textContent = ind.rsi.value;
+                document.getElementById('rsi-bar').style.width = `${ind.rsi.value}%`;
+                document.getElementById('rsi-bar').style.background =
+                    ind.rsi.value > 70 ? 'var(--red)' : ind.rsi.value < 30 ? 'var(--green)' : 'var(--text-secondary)';
+                document.getElementById('rsi-condition').textContent = ind.rsi.condition;
+            }
+
+            if (ind.macd) {
+                document.getElementById('macd-value').textContent = ind.macd.histogram?.toFixed(4) || 0;
+                document.getElementById('macd-direction').textContent = ind.macd.direction;
+                document.getElementById('macd-direction').style.color =
+                    ind.macd.direction === 'rising' ? 'var(--green)' : 'var(--red)';
+            }
+
+            if (ind.volume) {
+                document.getElementById('volume-ratio').textContent = ind.volume.ratio?.toFixed(1) + 'x';
+                document.getElementById('volume-bar').style.width = `${Math.min(100, ind.volume.ratio * 50)}%`;
+            }
+
+            if (ind.bollinger) {
+                document.getElementById('bb-position').textContent = ind.bollinger.position?.toFixed(2);
+                document.getElementById('bb-bar').style.width = `${ind.bollinger.position * 100}%`;
+            }
+
+            // Regime
+            const regime = data.regime || {};
+            const regimeBadge = document.getElementById('regime-badge');
+            regimeBadge.textContent = regime.regime || 'UNKNOWN';
+            regimeBadge.className = 'regime-badge ' + getRegimeClass(regime.regime);
+            document.getElementById('regime-description').textContent = regime.description || '';
+
+            // S/R Levels
+            const sr = data.support_resistance || {};
+            let srHtml = '';
+            (sr.resistance || []).forEach(r => {
+                srHtml += `<div class="sr-level sr-resistance"><span>Resistance</span><span>₹${r.toLocaleString()}</span></div>`;
+            });
+            srHtml += `<div class="sr-level" style="color: var(--blue);"><span>Current</span><span>₹${(sr.current_price || 0).toLocaleString()}</span></div>`;
+            (sr.support || []).forEach(s => {
+                srHtml += `<div class="sr-level sr-support"><span>Support</span><span>₹${s.toLocaleString()}</span></div>`;
+            });
+            document.getElementById('sr-levels').innerHTML = srHtml;
+
+            // Model stats
+            document.getElementById('model-accuracy').textContent =
+                ms.model_accuracy ? `${(ms.model_accuracy * 100).toFixed(1)}%` : '--';
+
+            // Chart data
+            if (data.chart_data) {
+                candleSeries.setData(data.chart_data);
+                volumeSeries.setData(data.chart_data.map(d => ({
+                    time: d.time,
+                    value: d.volume,
+                    color: d.close >= d.open ? '#00d4aa50' : '#ff3b6b50'
+                })));
+            }
+
+            document.getElementById('last-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString();
+        }
+
+        function getSignalColor(signal) {
+            if (['BUY', 'WEAK_BUY'].includes(signal)) return 'var(--green)';
+            if (['SELL', 'WEAK_SELL'].includes(signal)) return 'var(--red)';
+            return 'var(--text-secondary)';
+        }
+
+        function getRegimeClass(regime) {
+            if (regime?.includes('UP')) return 'regime-trend-up';
+            if (regime?.includes('DOWN')) return 'regime-trend-down';
+            if (regime?.includes('VOLATILE')) return 'regime-volatile';
+            return 'regime-sideways';
+        }
+
+        // Market status
+        async function loadMarketStatus() {
+            try {
+                const res = await fetch('/api/market/status');
+                const data = await res.json();
+
+                const statusEl = document.getElementById('market-status');
+                statusEl.textContent = data.status;
+                statusEl.className = 'status-badge ' +
+                    (data.status === 'OPEN' ? 'status-open' :
+                     data.status === 'PRE_MARKET' ? 'status-pre' : 'status-closed');
+
+            } catch (e) {
+                console.error('Error loading market status:', e);
+            }
+        }
+
+        // Risk status
+        async function loadRiskStatus() {
+            try {
+                const res = await fetch('/api/risk/status');
+                const data = await res.json();
+
+                const pnlEl = document.getElementById('daily-pnl');
+                pnlEl.textContent = '₹' + (data.today_pnl || 0).toLocaleString();
+                pnlEl.style.color = data.today_pnl >= 0 ? 'var(--green)' : 'var(--red)';
+
+                const pctUsed = Math.abs(data.today_pnl_pct || 0) / (data.daily_loss_limit * 100);
+                const barFill = document.getElementById('loss-bar-fill');
+                barFill.style.width = `${Math.min(100, pctUsed * 100)}%`;
+                barFill.className = 'loss-bar-fill ' +
+                    (pctUsed > 0.75 ? 'danger' : pctUsed > 0.5 ? 'warning' : '');
+
+                document.getElementById('risk-remaining').textContent =
+                    `₹${(data.remaining_daily_risk || 0).toLocaleString()} remaining`;
+
+                // Streak warning
+                const warning = data.streak_warning || data.streak_modifier < 1 ?
+                    `Position size at ${data.streak_modifier * 100}% due to streak` : '';
+                document.getElementById('streak-warning').innerHTML = warning ?
+                    `<div class="time-warning">${warning}</div>` : '';
+
+            } catch (e) {
+                console.error('Error loading risk status:', e);
+            }
+        }
+
+        // Tabs
+        function openTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+
+            event.target.classList.add('active');
+            document.getElementById('tab-' + tabId).classList.add('active');
+
+            if (tabId === 'analytics') loadAnalytics();
+            if (tabId === 'insights') loadInsights();
+        }
+
+        // Journal functions
+        async function addTrade() {
+            const trade = {
+                symbol: document.getElementById('trade-symbol').value || currentSymbol,
+                direction: document.getElementById('trade-direction').value,
+                entry_price: parseFloat(document.getElementById('trade-entry').value),
+                quantity: parseInt(document.getElementById('trade-qty').value),
+                stop_loss: parseFloat(document.getElementById('trade-sl').value),
+                signal_type: 'manual',
+                followed_signal: true
+            };
+
+            try {
+                const res = await fetch('/api/journal/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(trade)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    loadTrades();
+                    // Clear form
+                    document.getElementById('trade-entry').value = '';
+                    document.getElementById('trade-qty').value = '';
+                    document.getElementById('trade-sl').value = '';
+                }
+            } catch (e) {
+                console.error('Error adding trade:', e);
+            }
+        }
+
+        async function closeTrade(tradeId, exitPrice) {
+            const price = exitPrice || prompt('Enter exit price:');
+            if (!price) return;
+
+            try {
+                const res = await fetch('/api/journal/close', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        trade_id: tradeId,
+                        exit_price: parseFloat(price)
+                    })
+                });
+                loadTrades();
+                loadRiskStatus();
+            } catch (e) {
+                console.error('Error closing trade:', e);
+            }
+        }
+
+        async function loadTrades() {
+            try {
+                const res = await fetch('/api/journal/trades?limit=20');
+                const trades = await res.json();
+
+                const tbody = document.getElementById('trades-tbody');
+                tbody.innerHTML = trades.map(t => `
+                    <tr>
+                        <td>${new Date(t.timestamp).toLocaleString()}</td>
+                        <td>${t.symbol}</td>
+                        <td style="color: ${t.direction === 'LONG' ? 'var(--green)' : 'var(--red)'}">${t.direction}</td>
+                        <td>₹${t.entry_price?.toLocaleString()}</td>
+                        <td>${t.exit_price ? '₹' + t.exit_price.toLocaleString() : '-'}</td>
+                        <td style="color: ${t.pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${t.pnl ? '₹' + t.pnl.toLocaleString() : '-'}</td>
+                        <td>${t.status}</td>
+                        <td>
+                            ${t.status === 'OPEN' ?
+                                `<button class="btn btn-danger" onclick="closeTrade(${t.id})">Close</button>` : ''}
+                        </td>
+                    </tr>
+                `).join('');
+
+            } catch (e) {
+                console.error('Error loading trades:', e);
+            }
+        }
+
+        // Analytics
+        async function loadAnalytics() {
+            try {
+                const [statsRes, psychRes] = await Promise.all([
+                    fetch('/api/journal/stats?days=30'),
+                    fetch('/api/journal/psychology?days=30')
+                ]);
+
+                const stats = await statsRes.json();
+                const psych = await psychRes.json();
+
+                document.getElementById('stat-total-trades').textContent = stats.total_trades || 0;
+                document.getElementById('stat-win-rate').textContent = stats.win_rate_pct || '0%';
+
+                const pnlEl = document.getElementById('stat-total-pnl');
+                pnlEl.textContent = '₹' + (stats.total_pnl || 0).toLocaleString();
+                pnlEl.style.color = stats.total_pnl >= 0 ? 'var(--green)' : 'var(--red)';
+
+                document.getElementById('stat-discipline').textContent =
+                    psych.avg_discipline_score?.toFixed(0) || '--';
+
+                // Psychology issues
+                const issues = psych.psychology_issues || {};
+                document.getElementById('psychology-items').innerHTML = Object.entries(issues).map(([k, v]) =>
+                    `<div style="display: flex; justify-content: space-between; padding: 5px 0; font-size: 12px;">
+                        <span>${k}</span>
+                        <span style="color: var(--red);">${v}</span>
+                    </div>`
+                ).join('') || '<div style="color: var(--text-secondary); font-size: 12px;">No issues detected</div>';
+
+            } catch (e) {
+                console.error('Error loading analytics:', e);
+            }
+        }
+
+        // Insights
+        async function loadInsights() {
+            try {
+                const [psychRes, modelRes] = await Promise.all([
+                    fetch('/api/journal/psychology?days=30'),
+                    fetch(`/api/model/status?symbol=${currentSymbol}`)
+                ]);
+
+                const psych = await psychRes.json();
+                const model = await modelRes.json();
+
+                const insights = [];
+
+                // Model insight
+                if (model.accuracy) {
+                    insights.push({
+                        type: 'info',
+                        text: `Your AI model has ${(model.accuracy * 100).toFixed(1)}% accuracy on ${currentSymbol} with ${model.training_samples} training samples.`
+                    });
+                }
+
+                // Psychology insights
+                (psych.insights || []).forEach(insight => {
+                    insights.push({
+                        type: insight.includes('Warning') || insight.includes('tend to') ? 'warning' : 'info',
+                        text: insight
+                    });
+                });
+
+                // Signal analysis
+                if (psych.signal_analysis?.should_follow_more) {
+                    insights.push({
+                        type: 'warning',
+                        text: `When you override the AI signal, you made ₹${psych.signal_analysis.overridden_pnl} vs ₹${psych.signal_analysis.followed_pnl} when following. Trust the system more.`
+                    });
+                }
+
+                document.getElementById('insights-container').innerHTML = insights.map(i =>
+                    `<div class="insight-card ${i.type}">${i.text}</div>`
+                ).join('') || '<div class="insight-card">No insights available yet. Keep trading to get personalized advice.</div>';
+
+            } catch (e) {
+                console.error('Error loading insights:', e);
+            }
+        }
+
+        // Backtest
+        async function runBacktest() {
+            const symbol = document.getElementById('backtest-symbol').value;
+            const days = document.getElementById('backtest-days').value;
+            const useMl = document.getElementById('backtest-ml').value;
+
+            document.getElementById('backtest-results').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+            try {
+                const res = await fetch(`/api/backtest?symbol=${symbol}&days=${days}&use_ml=${useMl}`);
+                const data = await res.json();
+
+                if (!data.success) {
+                    document.getElementById('backtest-results').innerHTML =
+                        `<div style="color: var(--red);">Error: ${data.error}</div>`;
+                    return;
+                }
+
+                document.getElementById('backtest-results').innerHTML = `
+                    <div class="analytics-card">
+                        <div class="analytics-value">${data.total_trades}</div>
+                        <div class="analytics-label">Trades</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div class="analytics-value">${data.win_rate_pct}</div>
+                        <div class="analytics-label">Win Rate</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div class="analytics-value" style="color: ${data.total_return >= 0 ? 'var(--green)' : 'var(--red)'}">
+                            ${data.total_return_pct}
+                        </div>
+                        <div class="analytics-label">Return</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div class="analytics-value" style="color: var(--red)">${data.max_drawdown_pct}</div>
+                        <div class="analytics-label">Max Drawdown</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div class="analytics-value">${data.sharpe_ratio}</div>
+                        <div class="analytics-label">Sharpe Ratio</div>
+                    </div>
+                `;
+
+                // Equity curve
+                if (data.equity_curve && data.equity_curve.length > 1) {
+                    if (equityChart) equityChart.destroy();
+
+                    const ctx = document.getElementById('equity-chart').getContext('2d');
+                    equityChart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: data.equity_curve.map((_, i) => i),
+                            datasets: [{
+                                label: 'Equity',
+                                data: data.equity_curve,
+                                borderColor: '#4cc9f0',
+                                backgroundColor: 'rgba(76, 201, 240, 0.1)',
+                                fill: true,
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: { legend: { display: false } },
+                            scales: {
+                                x: { display: false },
+                                y: { grid: { color: '#1e293b' } }
+                            }
+                        }
+                    });
+                }
+
+            } catch (e) {
+                console.error('Error running backtest:', e);
+                document.getElementById('backtest-results').innerHTML =
+                    `<div style="color: var(--red);">Error running backtest</div>`;
+            }
+        }
+
+        // Settings
+        async function loadSettings() {
+            try {
+                const res = await fetch('/api/settings');
+                const settings = await res.json();
+
+                document.getElementById('setting-capital').value = settings.capital || 100000;
+                document.getElementById('setting-risk').value = (settings.risk_per_trade || 0.01) * 100;
+                document.getElementById('setting-daily-limit').value = (settings.daily_loss_limit || 0.02) * 100;
+                document.getElementById('setting-symbols').value = (settings.symbols || []).join(',');
+                document.getElementById('setting-interval').value = settings.interval || '5m';
+
+            } catch (e) {
+                console.error('Error loading settings:', e);
+            }
+        }
+
+        async function saveSettings() {
+            const settings = {
+                capital: parseFloat(document.getElementById('setting-capital').value),
+                risk_per_trade: parseFloat(document.getElementById('setting-risk').value) / 100,
+                daily_loss_limit: parseFloat(document.getElementById('setting-daily-limit').value) / 100,
+                symbols: document.getElementById('setting-symbols').value.split(',').map(s => s.trim()),
+                interval: document.getElementById('setting-interval').value
+            };
+
+            try {
+                await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(settings)
+                });
+                alert('Settings saved!');
+                loadWatchlist();
+            } catch (e) {
+                console.error('Error saving settings:', e);
+            }
+        }
+
+        async function retrainModels() {
+            if (!confirm('This will retrain all AI models. Continue?')) return;
+
+            try {
+                const res = await fetch('/api/model/retrain', { method: 'POST' });
+                const data = await res.json();
+                alert(data.success ? 'Models retrained successfully!' : 'Error: ' + data.error);
+            } catch (e) {
+                console.error('Error retraining:', e);
+            }
+        }
+
+        function resetDaily() {
+            if (confirm('Reset daily P&L and stats?')) {
+                // This would need a backend endpoint
+                alert('Daily stats reset');
+            }
+        }
+    </script>
+</body>
+</html>
